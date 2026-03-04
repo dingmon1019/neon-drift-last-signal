@@ -13,6 +13,8 @@ FPS = 60
 PLAYER_SPEED = 320
 BASE_ENEMY_SPEED = 120
 ENEMY_SPAWN_INTERVAL = 0.9
+BULLET_SPEED = 620
+SHOOT_COOLDOWN = 0.18
 
 BG_COLOR = (12, 10, 26)
 GRID_COLOR = (24, 20, 48)
@@ -40,6 +42,20 @@ class Enemy:
         pygame.draw.circle(surface, (255, 170, 190), (int(self.x), int(self.y)), max(2, self.radius // 2), 2)
 
 
+@dataclass
+class Bullet:
+    x: float
+    y: float
+    speed: float = BULLET_SPEED
+
+    def update(self, dt: float):
+        self.y -= self.speed * dt
+
+    def draw(self, surface: pygame.Surface):
+        rect = pygame.Rect(int(self.x - 3), int(self.y - 14), 6, 14)
+        pygame.draw.rect(surface, (90, 255, 255), rect, border_radius=2)
+
+
 class Game:
     def __init__(self):
         pygame.init()
@@ -52,12 +68,14 @@ class Game:
 
         self.player = pygame.Rect(WIDTH // 2 - 20, HEIGHT - 80, 40, 40)
         self.enemies: list[Enemy] = []
+        self.bullets: list[Bullet] = []
 
         self.score = 0.0
         self.best_score = self.load_best_score()
         self.game_over = False
         self.spawn_timer = 0.0
         self.difficulty = 1.0
+        self.shoot_cd = 0.0
 
     def load_best_score(self) -> float:
         try:
@@ -78,10 +96,12 @@ class Game:
         self.player.x = WIDTH // 2 - self.player.width // 2
         self.player.y = HEIGHT - 80
         self.enemies.clear()
+        self.bullets.clear()
         self.score = 0.0
         self.game_over = False
         self.spawn_timer = 0.0
         self.difficulty = 1.0
+        self.shoot_cd = 0.0
 
     def spawn_enemy(self):
         x = random.randint(30, WIDTH - 30)
@@ -90,6 +110,12 @@ class Game:
         radius = random.randint(12, 22)
         phase = random.uniform(0, math.tau)
         self.enemies.append(Enemy(x=x, y=y, speed=speed, radius=radius, phase=phase))
+
+    def shoot(self):
+        if self.game_over or self.shoot_cd > 0:
+            return
+        self.bullets.append(Bullet(float(self.player.centerx), float(self.player.top - 4)))
+        self.shoot_cd = SHOOT_COOLDOWN
 
     def handle_input(self, dt: float):
         keys = pygame.key.get_pressed()
@@ -111,7 +137,6 @@ class Game:
 
         self.player.x += int(dx * PLAYER_SPEED * dt)
         self.player.y += int(dy * PLAYER_SPEED * dt)
-
         self.player.clamp_ip(pygame.Rect(10, 10, WIDTH - 20, HEIGHT - 20))
 
     def update(self, dt: float):
@@ -120,21 +145,39 @@ class Game:
 
         self.score += dt * 10
         self.difficulty = 1.0 + self.score / 150
+        self.shoot_cd = max(0.0, self.shoot_cd - dt)
 
         self.spawn_timer -= dt
-        spawn_gap = max(0.25, ENEMY_SPAWN_INTERVAL / self.difficulty)
+        spawn_gap = max(0.2, ENEMY_SPAWN_INTERVAL / self.difficulty)
         if self.spawn_timer <= 0:
             self.spawn_enemy()
             self.spawn_timer = spawn_gap
 
         for enemy in self.enemies:
             enemy.update(dt)
+        for bullet in self.bullets:
+            bullet.update(dt)
 
         self.enemies = [e for e in self.enemies if e.y < HEIGHT + 30]
+        self.bullets = [b for b in self.bullets if b.y > -30]
 
+        # bullet-enemy collision
+        survivors: list[Enemy] = []
+        for enemy in self.enemies:
+            hit = False
+            for bullet in self.bullets:
+                if pygame.Vector2(bullet.x, bullet.y).distance_to((enemy.x, enemy.y)) < enemy.radius + 5:
+                    hit = True
+                    bullet.y = -100
+                    self.score += 15
+                    break
+            if not hit:
+                survivors.append(enemy)
+        self.enemies = survivors
+
+        # player-enemy collision
         player_center = pygame.Vector2(self.player.centerx, self.player.centery)
         player_radius = self.player.width * 0.42
-
         for enemy in self.enemies:
             d = player_center.distance_to((enemy.x, enemy.y))
             if d < (player_radius + enemy.radius):
@@ -159,11 +202,11 @@ class Game:
     def draw_ui(self):
         score_text = self.font.render(f"Score: {int(self.score)}", True, TEXT_COLOR)
         best_text = self.small_font.render(f"Best: {int(self.best_score)}", True, ACCENT_COLOR)
-        tip_text = self.small_font.render("Move: WASD / Arrows", True, (160, 170, 210))
+        tip_text = self.small_font.render("Move: WASD/Arrows | Shoot: Space", True, (160, 170, 210))
 
         self.screen.blit(score_text, (16, 12))
         self.screen.blit(best_text, (16, 42))
-        self.screen.blit(tip_text, (WIDTH - 210, 14))
+        self.screen.blit(tip_text, (WIDTH - 320, 14))
 
         if self.game_over:
             overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
@@ -172,7 +215,7 @@ class Game:
 
             title = self.big_font.render("SIGNAL LOST", True, ENEMY_COLOR)
             info = self.font.render("Press R to Restart", True, TEXT_COLOR)
-            subtitle = self.small_font.render("Survive as long as possible.", True, (200, 200, 220))
+            subtitle = self.small_font.render("Shoot to survive longer.", True, (200, 200, 220))
 
             self.screen.blit(title, title.get_rect(center=(WIDTH // 2, HEIGHT // 2 - 30)))
             self.screen.blit(info, info.get_rect(center=(WIDTH // 2, HEIGHT // 2 + 24)))
@@ -192,11 +235,15 @@ class Game:
                         sys.exit(0)
                     if event.key == pygame.K_r and self.game_over:
                         self.reset()
+                    if event.key == pygame.K_SPACE:
+                        self.shoot()
 
             self.handle_input(dt)
             self.update(dt)
             self.draw_background()
             self.draw_player()
+            for bullet in self.bullets:
+                bullet.draw(self.screen)
             for enemy in self.enemies:
                 enemy.draw(self.screen)
             self.draw_ui()

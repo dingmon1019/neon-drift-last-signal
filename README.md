@@ -6,6 +6,7 @@ You pilot a small neon ship and dodge incoming signal fragments. The longer you 
 
 ## Features
 - Player movement (WASD / Arrow keys)
+- Shooting combat (`Space`) with enemy takedown score bonus
 - Enemy obstacle spawning with sine-wave drift
 - Difficulty scaling over time
 - Score + best score tracking
@@ -14,6 +15,7 @@ You pilot a small neon ship and dodge incoming signal fragments. The longer you 
 
 ## Controls
 - Move: `WASD` or Arrow Keys
+- Shoot: `Space`
 - Restart (after game over): `R`
 - Quit: `ESC`
 
