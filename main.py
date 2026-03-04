@@ -1,7 +1,9 @@
+import json
 import math
 import random
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 
 import pygame
 
@@ -18,6 +20,7 @@ PLAYER_COLOR = (80, 230, 255)
 ENEMY_COLOR = (255, 95, 120)
 TEXT_COLOR = (235, 240, 255)
 ACCENT_COLOR = (180, 255, 110)
+SAVE_FILE = Path("save.json")
 
 
 @dataclass
@@ -51,10 +54,25 @@ class Game:
         self.enemies: list[Enemy] = []
 
         self.score = 0.0
-        self.best_score = 0.0
+        self.best_score = self.load_best_score()
         self.game_over = False
         self.spawn_timer = 0.0
         self.difficulty = 1.0
+
+    def load_best_score(self) -> float:
+        try:
+            if SAVE_FILE.exists():
+                data = json.loads(SAVE_FILE.read_text(encoding="utf-8"))
+                return float(data.get("best_score", 0))
+        except Exception:
+            pass
+        return 0.0
+
+    def save_best_score(self):
+        try:
+            SAVE_FILE.write_text(json.dumps({"best_score": int(self.best_score)}), encoding="utf-8")
+        except Exception:
+            pass
 
     def reset(self):
         self.player.x = WIDTH // 2 - self.player.width // 2
@@ -122,6 +140,7 @@ class Game:
             if d < (player_radius + enemy.radius):
                 self.game_over = True
                 self.best_score = max(self.best_score, self.score)
+                self.save_best_score()
                 break
 
     def draw_background(self):
